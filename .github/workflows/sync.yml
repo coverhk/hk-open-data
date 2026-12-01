@@ -1,0 +1,33 @@
+name: Sync datasets from coverhk.com
+
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download datasets
+        run: |
+          for f in mpf-funds.csv mpf-funds.json vhis-plans.csv vhis-plans.json plans.json; do
+            curl -fsSL --retry 3 -o "data/$f.tmp" "https://coverhk.com/data/$f"
+            case "$f" in
+              *.json) jq -e '.count > 0 and (.records | length) == .count' "data/$f.tmp" >/dev/null ;;
+              *.csv)  [ "$(wc -l < "data/$f.tmp")" -gt 1 ] ;;
+            esac
+            mv "data/$f.tmp" "data/$f"
+          done
+      - name: Commit changes
+        run: |
+          git add data
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "data: sync from coverhk.com ($(date -u +%F))"
+          git push
